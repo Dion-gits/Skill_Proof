@@ -1,10 +1,14 @@
-
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/cloudinary_upload_service.dart';
+
 class ProjectsScreen extends StatefulWidget {
-  const ProjectsScreen({super.key});
+  const ProjectsScreen({super.key, this.showAppBar = true});
+
+  final bool showAppBar;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -12,11 +16,22 @@ class ProjectsScreen extends StatefulWidget {
 
 class _ProjectsScreenState extends State<ProjectsScreen> {
   final supabase = Supabase.instance.client;
+  final PageController _projectCarouselController = PageController(
+    viewportFraction: 0.88,
+  );
+  final ImagePicker _imagePicker = ImagePicker();
+  final CloudinaryUploadService _cloudinary = CloudinaryUploadService();
 
   static const Color primaryPurple = Color(0xFF7B3FE4);
 
   List<Map<String, dynamic>> projects = [];
   bool isLoading = true;
+
+  @override
+  void dispose() {
+    _projectCarouselController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -53,9 +68,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
       setState(() => isLoading = false);
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error loading projects: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Error loading projects: $e')));
     }
   }
 
@@ -64,15 +78,11 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     try {
       final uri = Uri.parse(url.trim());
 
-      if (!uri.hasScheme ||
-          (uri.scheme != 'https' && uri.scheme != 'http')) {
+      if (!uri.hasScheme || (uri.scheme != 'https' && uri.scheme != 'http')) {
         throw Exception('Invalid URL');
       }
 
-      final opened = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
 
       if (!opened && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -82,16 +92,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invalid project URL.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Invalid project URL.')));
     }
   }
 
   // CREATE AND UPDATE: Add or edit project
-  Future<void> _showProjectForm({
-    Map<String, dynamic>? project,
-  }) async {
+  Future<void> _showProjectForm({Map<String, dynamic>? project}) async {
     final isEditing = project != null;
 
     final titleController = TextEditingController(
@@ -115,6 +122,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     );
 
     String status = project?['status'] ?? 'In Progress';
+    String? imageUrl = project?['image_url']?.toString();
+    bool isUploadingImage = false;
 
     await showModalBottomSheet(
       context: context,
@@ -144,6 +153,131 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                     ),
 
                     const SizedBox(height: 20),
+
+                    // PROJECT COVER IMAGE
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: SizedBox(
+                        height: 170,
+                        width: double.infinity,
+                        child: imageUrl == null || imageUrl!.isEmpty
+                            ? Container(
+                                color: const Color(0xFFF3EDFF),
+                                child: const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.add_photo_alternate_outlined,
+                                      color: primaryPurple,
+                                      size: 36,
+                                    ),
+                                    SizedBox(height: 8),
+                                    Text('Add a cover image'),
+                                  ],
+                                ),
+                              )
+                            : Image.network(
+                                imageUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    Container(
+                                      color: const Color(0xFFF3EDFF),
+                                      alignment: Alignment.center,
+                                      child: const Icon(
+                                        Icons.broken_image_outlined,
+                                        color: primaryPurple,
+                                        size: 36,
+                                      ),
+                                    ),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: isUploadingImage
+                                ? null
+                                : () async {
+                                    if (!CloudinaryUploadService.isConfigured) {
+                                      ScaffoldMessenger.of(sheetContext)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Add the Cloudinary build settings to enable image uploads.',
+                                              ),
+                                            ),
+                                          );
+                                      return;
+                                    }
+
+                                    try {
+                                      final image = await _imagePicker
+                                          .pickImage(
+                                            source: ImageSource.gallery,
+                                            maxWidth: 1600,
+                                            imageQuality: 85,
+                                          );
+                                      if (image == null) return;
+                                      if (!sheetContext.mounted) return;
+
+                                      setModalState(
+                                        () => isUploadingImage = true,
+                                      );
+                                      final uploadedUrl = await _cloudinary
+                                          .uploadImage(image);
+                                      if (!sheetContext.mounted) return;
+                                      setModalState(() {
+                                        imageUrl = uploadedUrl;
+                                        isUploadingImage = false;
+                                      });
+                                    } catch (error) {
+                                      if (!sheetContext.mounted) return;
+                                      setModalState(
+                                        () => isUploadingImage = false,
+                                      );
+                                      ScaffoldMessenger.of(sheetContext)
+                                          .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Image upload failed: $error',
+                                              ),
+                                            ),
+                                          );
+                                    }
+                                  },
+                            icon: isUploadingImage
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.photo_library_outlined),
+                            label: Text(
+                              isUploadingImage
+                                  ? 'Uploading…'
+                                  : imageUrl == null || imageUrl!.isEmpty
+                                  ? 'Choose image'
+                                  : 'Change image',
+                            ),
+                          ),
+                        ),
+                        if (imageUrl != null && imageUrl!.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          IconButton.outlined(
+                            tooltip: 'Remove cover image',
+                            onPressed: isUploadingImage
+                                ? null
+                                : () => setModalState(() => imageUrl = null),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 14),
 
                     // PROJECT TITLE
                     TextField(
@@ -216,17 +350,14 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         labelText: 'Project Status',
                         border: OutlineInputBorder(),
                       ),
-                      items: [
-                        'Planning',
-                        'In Progress',
-                        'Completed',
-                        'On Hold',
-                      ].map((value) {
-                        return DropdownMenuItem(
-                          value: value,
-                          child: Text(value),
-                        );
-                      }).toList(),
+                      items: ['Planning', 'In Progress', 'Completed', 'On Hold']
+                          .map((value) {
+                            return DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            );
+                          })
+                          .toList(),
                       onChanged: (value) {
                         if (value != null) {
                           setModalState(() {
@@ -271,17 +402,18 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                             'title': titleController.text.trim(),
                             'description':
                                 descriptionController.text.trim().isEmpty
-                                    ? null
-                                    : descriptionController.text.trim(),
+                                ? null
+                                : descriptionController.text.trim(),
                             'technologies': technologies,
                             'project_url':
                                 projectUrlController.text.trim().isEmpty
-                                    ? null
-                                    : projectUrlController.text.trim(),
+                                ? null
+                                : projectUrlController.text.trim(),
                             'github_url':
                                 githubUrlController.text.trim().isEmpty
-                                    ? null
-                                    : githubUrlController.text.trim(),
+                                ? null
+                                : githubUrlController.text.trim(),
+                            'image_url': imageUrl,
                             'status': status,
                           };
 
@@ -367,9 +499,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               child: const Text('Cancel'),
             ),
             TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.red,
-              ),
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
               onPressed: () {
                 Navigator.pop(dialogContext, true);
               },
@@ -398,17 +528,156 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Project deleted successfully!'),
-        ),
+        const SnackBar(content: Text('Project deleted successfully!')),
       );
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error deleting project: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Error deleting project: $e')));
     }
+  }
+
+  Widget _featuredProjectCard(Map<String, dynamic> project) {
+    final imageUrl = project['image_url']?.toString();
+    final projectUrl = project['project_url']?.toString();
+    final githubUrl = project['github_url']?.toString();
+    final link = projectUrl != null && projectUrl.isNotEmpty
+        ? projectUrl
+        : githubUrl != null && githubUrl.isNotEmpty
+        ? githubUrl
+        : null;
+    final rawTechnologies = project['technologies'];
+    final technologies = rawTechnologies is List
+        ? rawTechnologies.map((item) => item.toString()).take(3).join(' · ')
+        : '';
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (imageUrl != null && imageUrl.isNotEmpty)
+              Image.network(
+                imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    _projectImagePlaceholder(),
+              )
+            else
+              _projectImagePlaceholder(),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0x10000000),
+                    Color(0x26000000),
+                    Color(0xE6000000),
+                  ],
+                  stops: [0, 0.42, 1],
+                ),
+              ),
+            ),
+            Positioned(
+              top: 14,
+              left: 14,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.white38),
+                ),
+                child: const Text(
+                  'PROJECT',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    letterSpacing: 1,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    project['title']?.toString() ?? 'Untitled project',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (technologies.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      technologies,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 13),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: link == null
+                          ? null
+                          : () => openProjectLink(link),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: primaryPurple,
+                        disabledBackgroundColor: Colors.white70,
+                        disabledForegroundColor: Colors.black45,
+                      ),
+                      icon: const Icon(Icons.arrow_outward, size: 17),
+                      label: const Text('See more'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _projectImagePlaceholder() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF9275C4), Color(0xFF4D3674)],
+        ),
+      ),
+      child: const Center(
+        child: Icon(
+          Icons.auto_awesome_outlined,
+          color: Colors.white70,
+          size: 42,
+        ),
+      ),
+    );
   }
 
   // PROJECT CARD
@@ -419,9 +688,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       color: Colors.white,
       elevation: 2,
       margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -444,10 +711,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   onPressed: () {
                     _showProjectForm(project: project);
                   },
-                  icon: const Icon(
-                    Icons.edit_outlined,
-                    color: primaryPurple,
-                  ),
+                  icon: const Icon(Icons.edit_outlined, color: primaryPurple),
                   tooltip: 'Edit Project',
                 ),
 
@@ -455,10 +719,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   onPressed: () {
                     _deleteProject(project);
                   },
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.red,
-                  ),
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
                   tooltip: 'Delete Project',
                 ),
               ],
@@ -475,10 +736,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
             // STATUS
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 6,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: primaryPurple.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(20),
@@ -518,16 +776,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 project['project_url'].toString().isNotEmpty) ...[
               const SizedBox(height: 12),
               InkWell(
-                onTap: () => openProjectLink(
-                  project['project_url'].toString(),
-                ),
+                onTap: () => openProjectLink(project['project_url'].toString()),
                 child: const Row(
                   children: [
-                    Icon(
-                      Icons.language,
-                      color: primaryPurple,
-                      size: 20,
-                    ),
+                    Icon(Icons.language, color: primaryPurple, size: 20),
                     SizedBox(width: 8),
                     Text(
                       'View Live Project',
@@ -546,16 +798,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 project['github_url'].toString().isNotEmpty) ...[
               const SizedBox(height: 12),
               InkWell(
-                onTap: () => openProjectLink(
-                  project['github_url'].toString(),
-                ),
+                onTap: () => openProjectLink(project['github_url'].toString()),
                 child: const Row(
                   children: [
-                    Icon(
-                      Icons.code,
-                      color: primaryPurple,
-                      size: 20,
-                    ),
+                    Icon(Icons.code, color: primaryPurple, size: 20),
                     SizedBox(width: 8),
                     Text(
                       'View GitHub Repository',
@@ -580,22 +826,20 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFFAF9FF),
 
-      appBar: AppBar(
-        title: const Text(
-          'My Projects',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-        elevation: 0,
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: const Text(
+                'My Projects',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              backgroundColor: Colors.white,
+              foregroundColor: Colors.black,
+              elevation: 0,
+            )
+          : null,
 
       body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: primaryPurple,
-              ),
-            )
+          ? const Center(child: CircularProgressIndicator(color: primaryPurple))
           : RefreshIndicator(
               onRefresh: fetchProjects,
               color: primaryPurple,
@@ -628,13 +872,67 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         ),
                       ],
                     )
-                  : ListView.builder(
+                  : CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(16),
-                      itemCount: projects.length,
-                      itemBuilder: (context, index) {
-                        return projectCard(projects[index]);
-                      },
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Featured work',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Swipe through your projects and open a live preview.',
+                                  style: TextStyle(
+                                    color: Colors.grey.shade700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: 268,
+                            child: PageView.builder(
+                              controller: _projectCarouselController,
+                              itemCount: projects.length,
+                              itemBuilder: (context, index) =>
+                                  _featuredProjectCard(projects[index]),
+                            ),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 20, 18, 4),
+                            child: Text(
+                              'All projects',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                          sliver: SliverList(
+                            delegate: SliverChildBuilderDelegate(
+                              (context, index) => projectCard(projects[index]),
+                              childCount: projects.length,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
             ),
 

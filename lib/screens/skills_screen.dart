@@ -1,9 +1,10 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SkillsScreen extends StatefulWidget {
-  const SkillsScreen({super.key});
+  const SkillsScreen({super.key, this.showAppBar = true});
+
+  final bool showAppBar;
 
   @override
   State<SkillsScreen> createState() => _SkillsScreenState();
@@ -50,16 +51,13 @@ class _SkillsScreenState extends State<SkillsScreen> {
         isLoading = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error loading skills: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Error loading skills: $e')));
     }
   }
 
   // CREATE AND UPDATE: Show Add/Edit form
-  Future<void> _showSkillForm({
-    Map<String, dynamic>? skill,
-  }) async {
+  Future<void> _showSkillForm({Map<String, dynamic>? skill}) async {
     final isEditing = skill != null;
 
     final nameController = TextEditingController(
@@ -140,17 +138,14 @@ class _SkillsScreenState extends State<SkillsScreen> {
                         labelText: 'Proficiency',
                         border: OutlineInputBorder(),
                       ),
-                      items: [
-                        'Beginner',
-                        'Intermediate',
-                        'Advanced',
-                        'Expert',
-                      ].map((value) {
-                        return DropdownMenuItem(
-                          value: value,
-                          child: Text(value),
-                        );
-                      }).toList(),
+                      items: ['Beginner', 'Intermediate', 'Advanced', 'Expert']
+                          .map((value) {
+                            return DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            );
+                          })
+                          .toList(),
                       onChanged: (value) {
                         if (value != null) {
                           setModalState(() {
@@ -167,11 +162,9 @@ class _SkillsScreenState extends State<SkillsScreen> {
                         labelText: 'Status',
                         border: OutlineInputBorder(),
                       ),
-                      items: [
-                        'Learning',
-                        'Practicing',
-                        'Proficient',
-                      ].map((value) {
+                      items: ['Learning', 'Practicing', 'Proficient'].map((
+                        value,
+                      ) {
                         return DropdownMenuItem(
                           value: value,
                           child: Text(value),
@@ -211,14 +204,13 @@ class _SkillsScreenState extends State<SkillsScreen> {
 
                           final skillData = {
                             'skill_name': nameController.text.trim(),
-                            'category':
-                                categoryController.text.trim().isEmpty
-                                    ? null
-                                    : categoryController.text.trim(),
+                            'category': categoryController.text.trim().isEmpty
+                                ? null
+                                : categoryController.text.trim(),
                             'description':
                                 descriptionController.text.trim().isEmpty
-                                    ? null
-                                    : descriptionController.text.trim(),
+                                ? null
+                                : descriptionController.text.trim(),
                             'proficiency': proficiency,
                             'status': status,
                           };
@@ -258,15 +250,11 @@ class _SkillsScreenState extends State<SkillsScreen> {
                             if (!mounted) return;
 
                             ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                content: Text('Error saving skill: $e'),
-                              ),
+                              SnackBar(content: Text('Error saving skill: $e')),
                             );
                           }
                         },
-                        child: Text(
-                          isEditing ? 'Update Skill' : 'Save Skill',
-                        ),
+                        child: Text(isEditing ? 'Update Skill' : 'Save Skill'),
                       ),
                     ),
                   ],
@@ -304,9 +292,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
               onPressed: () {
                 Navigator.pop(dialogContext, true);
               },
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.red,
-              ),
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
               child: const Text('Delete'),
             ),
           ],
@@ -332,18 +318,13 @@ class _SkillsScreenState extends State<SkillsScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Skill deleted successfully!'),
-        ),
+        const SnackBar(content: Text('Skill deleted successfully!')),
       );
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error deleting skill: $e'),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Error deleting skill: $e')));
     }
   }
 
@@ -353,9 +334,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
       color: Colors.white,
       elevation: 2,
       margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -376,20 +355,14 @@ class _SkillsScreenState extends State<SkillsScreen> {
                   onPressed: () {
                     _showSkillForm(skill: skill);
                   },
-                  icon: const Icon(
-                    Icons.edit_outlined,
-                    color: primaryPurple,
-                  ),
+                  icon: const Icon(Icons.edit_outlined, color: primaryPurple),
                   tooltip: 'Edit Skill',
                 ),
                 IconButton(
                   onPressed: () {
                     _deleteSkill(skill);
                   },
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.red,
-                  ),
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
                   tooltip: 'Delete Skill',
                 ),
               ],
@@ -399,9 +372,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
                 skill['category'].toString().isNotEmpty)
               Text(
                 skill['category'],
-                style: const TextStyle(
-                  color: Colors.grey,
-                ),
+                style: const TextStyle(color: Colors.grey),
               ),
 
             const SizedBox(height: 12),
@@ -410,14 +381,8 @@ class _SkillsScreenState extends State<SkillsScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _buildTag(
-                  skill['proficiency'] ?? 'Beginner',
-                  primaryPurple,
-                ),
-                _buildTag(
-                  skill['status'] ?? 'Learning',
-                  Colors.teal,
-                ),
+                _buildTag(skill['proficiency'] ?? 'Beginner', primaryPurple),
+                _buildTag(skill['status'] ?? 'Learning', Colors.teal),
               ],
             ),
 
@@ -434,10 +399,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
 
   Widget _buildTag(String label, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 6,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
@@ -457,21 +419,19 @@ class _SkillsScreenState extends State<SkillsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFFAF9FF),
-      appBar: AppBar(
-        title: const Text(
-          'My Skills',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-        elevation: 0,
-      ),
-      body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: primaryPurple,
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: const Text(
+                'My Skills',
+                style: TextStyle(fontWeight: FontWeight.bold),
               ),
+              backgroundColor: Colors.white,
+              foregroundColor: Colors.black,
+              elevation: 0,
             )
+          : null,
+      body: isLoading
+          ? const Center(child: CircularProgressIndicator(color: primaryPurple))
           : RefreshIndicator(
               onRefresh: fetchSkills,
               color: primaryPurple,

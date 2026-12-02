@@ -1,9 +1,10 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CareerGoalsScreen extends StatefulWidget {
-  const CareerGoalsScreen({super.key});
+  const CareerGoalsScreen({super.key, this.showAppBar = true});
+
+  final bool showAppBar;
 
   @override
   State<CareerGoalsScreen> createState() => _CareerGoalsScreenState();
@@ -65,9 +66,8 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
 
   // DISPLAY MESSAGE
   void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   // FORMAT DATE
@@ -211,9 +211,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
                         label: Text(
                           targetDate == null
                               ? 'Choose Target Date'
-                              : formatDate(
-                                  targetDate!.toIso8601String(),
-                                ),
+                              : formatDate(targetDate!.toIso8601String()),
                         ),
                       ),
 
@@ -254,7 +252,6 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
                       'description': descriptionController.text.trim(),
                       'status': selectedStatus,
 
-                      
                       'target_date': targetDate == null
                           ? null
                           : targetDate!.toIso8601String().split('T')[0],
@@ -388,9 +385,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
       color: Colors.white,
       elevation: 2,
       margin: const EdgeInsets.only(bottom: 15),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -398,11 +393,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.flag_outlined,
-                  color: primaryPurple,
-                  size: 28,
-                ),
+                const Icon(Icons.flag_outlined, color: primaryPurple, size: 28),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -422,28 +413,19 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
                 goal['target_role'].toString().isNotEmpty)
               Text(
                 'Target Role: ${goal['target_role']}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: Colors.grey,
-                ),
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
               ),
 
             if (goal['description'] != null &&
                 goal['description'].toString().isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text(
-                goal['description'],
-                style: const TextStyle(fontSize: 13),
-              ),
+              Text(goal['description'], style: const TextStyle(fontSize: 13)),
             ],
 
             const SizedBox(height: 15),
 
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 6,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: lightPurple,
                 borderRadius: BorderRadius.circular(20),
@@ -462,10 +444,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
 
             Text(
               'Target Date: ${formatDate(goal['target_date']?.toString())}',
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.grey,
-              ),
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
 
             const Divider(height: 25),
@@ -479,9 +458,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
                   },
                   icon: const Icon(Icons.edit_outlined),
                   label: const Text('Edit'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: primaryPurple,
-                  ),
+                  style: TextButton.styleFrom(foregroundColor: primaryPurple),
                 ),
 
                 TextButton.icon(
@@ -490,9 +467,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
                   },
                   icon: const Icon(Icons.delete_outline),
                   label: const Text('Delete'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.red,
-                  ),
+                  style: TextButton.styleFrom(foregroundColor: Colors.red),
                 ),
               ],
             ),
@@ -507,24 +482,20 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFFAF9FF),
 
-      appBar: AppBar(
-        title: const Text(
-          'Career Goals',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: primaryPurple,
-        elevation: 0,
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: const Text(
+                'Career Goals',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              backgroundColor: Colors.white,
+              foregroundColor: primaryPurple,
+              elevation: 0,
+            )
+          : null,
 
       body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: primaryPurple,
-              ),
-            )
+          ? const Center(child: CircularProgressIndicator(color: primaryPurple))
           : RefreshIndicator(
               onRefresh: loadCareerGoals,
               child: careerGoals.isEmpty
@@ -549,9 +520,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
                         ),
                         SizedBox(height: 8),
                         Center(
-                          child: Text(
-                            'Start planning your future career.',
-                          ),
+                          child: Text('Start planning your future career.'),
                         ),
                       ],
                     )

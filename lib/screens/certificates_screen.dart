@@ -1,10 +1,16 @@
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/cloudinary_upload_service.dart';
+
 class CertificatesScreen extends StatefulWidget {
-  const CertificatesScreen({super.key});
+  const CertificatesScreen({super.key, this.showAppBar = true});
+
+  final bool showAppBar;
 
   @override
   State<CertificatesScreen> createState() => _CertificatesScreenState();
@@ -12,6 +18,8 @@ class CertificatesScreen extends StatefulWidget {
 
 class _CertificatesScreenState extends State<CertificatesScreen> {
   final supabase = Supabase.instance.client;
+  final ImagePicker _imagePicker = ImagePicker();
+  final CloudinaryUploadService _cloudinary = CloudinaryUploadService();
 
   List<Map<String, dynamic>> certificates = [];
   bool isLoading = true;
@@ -52,9 +60,8 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
   }
 
   void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   String formatDate(String? date) {
@@ -78,10 +85,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
             : 'https://$link',
       );
 
-      final opened = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
 
       if (!opened && mounted) {
         showMessage('Unable to open link.');
@@ -91,9 +95,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
     }
   }
 
-  Future<void> showCertificateForm({
-    Map<String, dynamic>? certificate,
-  }) async {
+  Future<void> showCertificateForm({Map<String, dynamic>? certificate}) async {
     final isEditing = certificate != null;
 
     final titleController = TextEditingController(
@@ -111,6 +113,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
     final verificationUrlController = TextEditingController(
       text: certificate?['verification_url'] ?? '',
     );
+    String? imageUrl = certificate?['image_url']?.toString();
 
     DateTime? issueDate = certificate?['issue_date'] != null
         ? DateTime.tryParse(certificate!['issue_date'])
@@ -121,6 +124,12 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
         : null;
 
     bool isSaving = false;
+    bool isSelectingImage = false;
+    bool isUploadingImage = false;
+    Uint8List? selectedImageBytes;
+    String? selectedImageName;
+    String? imagePickerError;
+    bool hasPendingImageUpload = false;
 
     String dateToDatabase(DateTime? date) {
       if (date == null) return '';
@@ -133,14 +142,11 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
       return '${date.month}/${date.day}/${date.year}';
     }
 
-    Future<void> pickDate(
-      bool isIssueDate,
-      StateSetter updateSheet,
-    ) async {
+    Future<void> pickDate(bool isIssueDate, StateSetter updateSheet) async {
       final selected = await showDatePicker(
         context: context,
-        initialDate: (isIssueDate ? issueDate : expirationDate) ??
-            DateTime.now(),
+        initialDate:
+            (isIssueDate ? issueDate : expirationDate) ?? DateTime.now(),
         firstDate: DateTime(1950),
         lastDate: DateTime(2100),
       );
@@ -153,6 +159,100 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
             expirationDate = selected;
           }
         });
+      }
+    }
+
+    Future<void> selectCertificateImage(
+      StateSetter updateSheet,
+      BuildContext sheetContext,
+    ) async {
+      if (isSelectingImage || isUploadingImage || isSaving) return;
+      updateSheet(() {
+        isSelectingImage = true;
+        imagePickerError = null;
+      });
+
+      try {
+        final image = await _imagePicker.pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 1600,
+          imageQuality: 85,
+        );
+        if (image == null) return;
+
+        final extension = image.name.split('.').last.toLowerCase();
+        if (!const {'jpg', 'jpeg', 'png'}.contains(extension)) {
+          if (sheetContext.mounted) {
+            updateSheet(
+              () => imagePickerError = 'Select a JPG, JPEG, or PNG image.',
+            );
+          }
+          return;
+        }
+
+        const maxBytes = 5 * 1024 * 1024;
+        if (await image.length() > maxBytes) {
+          if (sheetContext.mounted) {
+            updateSheet(
+              () => imagePickerError = 'Select an image smaller than 5 MB.',
+            );
+          }
+          return;
+        }
+
+        final bytes = await image.readAsBytes();
+        if (!sheetContext.mounted) return;
+        updateSheet(() {
+          selectedImageBytes = bytes;
+          selectedImageName = image.name;
+          imagePickerError = null;
+          hasPendingImageUpload = true;
+        });
+      } catch (error) {
+        if (sheetContext.mounted) {
+          updateSheet(
+            () => imagePickerError =
+                'Could not open the image picker. Fully stop and restart '
+                'the app, then try again. Details: $error',
+          );
+        }
+      } finally {
+        if (sheetContext.mounted) {
+          updateSheet(() => isSelectingImage = false);
+        }
+      }
+    }
+
+    Future<void> uploadSelectedCertificateImage(
+      StateSetter updateSheet,
+      BuildContext sheetContext,
+    ) async {
+      final bytes = selectedImageBytes;
+      final filename = selectedImageName;
+      if (bytes == null || filename == null || isUploadingImage || isSaving) {
+        return;
+      }
+
+      updateSheet(() => isUploadingImage = true);
+      try {
+        final uploadedUrl = await _cloudinary.uploadImageBytes(bytes, filename);
+        if (!sheetContext.mounted) return;
+        updateSheet(() {
+          imageUrl = uploadedUrl;
+          hasPendingImageUpload = false;
+        });
+        ScaffoldMessenger.of(sheetContext).showSnackBar(
+          const SnackBar(content: Text('Certificate image uploaded.')),
+        );
+      } catch (error) {
+        if (!sheetContext.mounted) return;
+        ScaffoldMessenger.of(
+          sheetContext,
+        ).showSnackBar(SnackBar(content: Text('Image upload failed: $error')));
+      } finally {
+        if (sheetContext.mounted) {
+          updateSheet(() => isUploadingImage = false);
+        }
       }
     }
 
@@ -173,9 +273,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
               ),
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(25),
-                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
               ),
               child: Column(
                 children: [
@@ -191,7 +289,8 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                         ),
                       ),
                       IconButton(
-                        onPressed: isSaving
+                        onPressed:
+                            isSaving || isSelectingImage || isUploadingImage
                             ? null
                             : () => Navigator.pop(sheetContext),
                         icon: const Icon(Icons.close),
@@ -225,6 +324,146 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                             maxLines: 3,
                           ),
 
+                          buildLabel('Certificate Image'),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: double.infinity,
+                              height: 210,
+                              color: const Color(0xFFF7F4FB),
+                              alignment: Alignment.center,
+                              child: selectedImageBytes != null
+                                  ? Image.memory(
+                                      selectedImageBytes!,
+                                      height: 210,
+                                      fit: BoxFit.contain,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              const Text(
+                                                'Unable to preview this image.',
+                                              ),
+                                    )
+                                  : imageUrl != null && imageUrl!.isNotEmpty
+                                  ? Image.network(
+                                      imageUrl!,
+                                      height: 210,
+                                      fit: BoxFit.contain,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              const Text(
+                                                'Unable to load this image.',
+                                              ),
+                                    )
+                                  : const Text(
+                                      'Your image preview will appear here.',
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            selectedImageName ??
+                                (imageUrl == null
+                                    ? 'No image selected'
+                                    : 'Current certificate image'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.grey.shade700,
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed:
+                                isSelectingImage || isUploadingImage || isSaving
+                                ? null
+                                : () => selectCertificateImage(
+                                    updateSheet,
+                                    sheetContext,
+                                  ),
+                            icon: isSelectingImage
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.photo_library_outlined),
+                            label: Text(
+                              isSelectingImage ? 'Selecting…' : 'Select image',
+                            ),
+                          ),
+                          if (imagePickerError != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              imagePickerError!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          FilledButton.icon(
+                            onPressed:
+                                isSelectingImage ||
+                                    isUploadingImage ||
+                                    isSaving ||
+                                    selectedImageBytes == null
+                                ? null
+                                : () => uploadSelectedCertificateImage(
+                                    updateSheet,
+                                    sheetContext,
+                                  ),
+                            icon: isUploadingImage
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.cloud_upload_outlined),
+                            label: Text(
+                              isUploadingImage ? 'Uploading…' : 'Upload image',
+                            ),
+                          ),
+                          if (isUploadingImage) ...[
+                            const SizedBox(height: 8),
+                            const LinearProgressIndicator(),
+                          ],
+                          if (selectedImageBytes != null || imageUrl != null)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed:
+                                    isSelectingImage ||
+                                        isUploadingImage ||
+                                        isSaving
+                                    ? null
+                                    : () => updateSheet(() {
+                                        selectedImageBytes = null;
+                                        selectedImageName = null;
+                                        hasPendingImageUpload = false;
+                                        imageUrl = null;
+                                      }),
+                                icon: const Icon(Icons.delete_outline),
+                                label: const Text('Remove image'),
+                              ),
+                            ),
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Choose a JPG, JPEG, or PNG under 5 MB. Preview it before uploading.',
+                              style: TextStyle(
+                                color: Colors.grey,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+
                           buildLabel('Issue Date'),
                           buildDateButton(
                             dateToDisplay(issueDate),
@@ -254,12 +493,25 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton(
-                              onPressed: isSaving
+                              onPressed:
+                                  isSaving ||
+                                      isSelectingImage ||
+                                      isUploadingImage
                                   ? null
                                   : () async {
-                                      if (titleController.text
-                                              .trim()
-                                              .isEmpty ||
+                                      if (hasPendingImageUpload) {
+                                        ScaffoldMessenger.of(sheetContext)
+                                            .showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Upload the selected image before saving the certificate.',
+                                                ),
+                                              ),
+                                            );
+                                        return;
+                                      }
+
+                                      if (titleController.text.trim().isEmpty ||
                                           issuerController.text
                                               .trim()
                                               .isEmpty) {
@@ -269,8 +521,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                         return;
                                       }
 
-                                      final user =
-                                          supabase.auth.currentUser;
+                                      final user = supabase.auth.currentUser;
 
                                       if (user == null) return;
 
@@ -279,43 +530,36 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                       });
 
                                       final data = {
-                                        'title':
-                                            titleController.text.trim(),
-                                        'issuer':
-                                            issuerController.text.trim(),
+                                        'title': titleController.text.trim(),
+                                        'issuer': issuerController.text.trim(),
                                         'description':
                                             descriptionController.text
-                                                    .trim()
-                                                    .isEmpty
-                                                ? null
-                                                : descriptionController.text
-                                                    .trim(),
-                                        'issue_date':
-                                            issueDate == null
-                                                ? null
-                                                : dateToDatabase(issueDate),
+                                                .trim()
+                                                .isEmpty
+                                            ? null
+                                            : descriptionController.text.trim(),
+                                        'issue_date': issueDate == null
+                                            ? null
+                                            : dateToDatabase(issueDate),
                                         'expiration_date':
                                             expirationDate == null
-                                                ? null
-                                                : dateToDatabase(
-                                                    expirationDate,
-                                                  ),
+                                            ? null
+                                            : dateToDatabase(expirationDate),
                                         'certificate_url':
                                             certificateUrlController.text
-                                                    .trim()
-                                                    .isEmpty
-                                                ? null
-                                                : certificateUrlController
-                                                    .text
-                                                    .trim(),
+                                                .trim()
+                                                .isEmpty
+                                            ? null
+                                            : certificateUrlController.text
+                                                  .trim(),
                                         'verification_url':
                                             verificationUrlController.text
-                                                    .trim()
-                                                    .isEmpty
-                                                ? null
-                                                : verificationUrlController
-                                                    .text
-                                                    .trim(),
+                                                .trim()
+                                                .isEmpty
+                                            ? null
+                                            : verificationUrlController.text
+                                                  .trim(),
+                                        'image_url': imageUrl,
                                       };
 
                                       try {
@@ -323,18 +567,15 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                           await supabase
                                               .from('certificates')
                                               .update(data)
-                                              .eq(
-                                                'id',
-                                                certificate['id'],
-                                              )
+                                              .eq('id', certificate['id'])
                                               .eq('user_id', user.id);
                                         } else {
                                           await supabase
                                               .from('certificates')
                                               .insert({
-                                            ...data,
-                                            'user_id': user.id,
-                                          });
+                                                ...data,
+                                                'user_id': user.id,
+                                              });
                                         }
 
                                         if (!mounted) return;
@@ -358,8 +599,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                       }
                                     },
                               style: ElevatedButton.styleFrom(
-                                backgroundColor:
-                                    const Color(0xFF7B3FE4),
+                                backgroundColor: const Color(0xFF7B3FE4),
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 15,
@@ -400,10 +640,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
       padding: const EdgeInsets.only(top: 15, bottom: 7),
       child: Text(
         label,
-        style: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 14,
-        ),
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
       ),
     );
   }
@@ -443,9 +680,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
     );
   }
 
-  Future<void> deleteCertificate(
-    Map<String, dynamic> certificate,
-  ) async {
+  Future<void> deleteCertificate(Map<String, dynamic> certificate) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -460,10 +695,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: Colors.red),
-            ),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -498,9 +730,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
       color: Colors.white,
       elevation: 2,
       margin: const EdgeInsets.only(bottom: 15),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -556,18 +786,37 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                     }
                   },
                   itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: 'edit',
-                      child: Text('Edit'),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Delete'),
-                    ),
+                    PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),
               ],
             ),
+
+            if (certificate['image_url'] != null &&
+                certificate['image_url'].toString().isNotEmpty) ...[
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.network(
+                  certificate['image_url'].toString(),
+                  width: double.infinity,
+                  height: 190,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    height: 190,
+                    width: double.infinity,
+                    color: const Color(0xFFF3EDFF),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.broken_image_outlined,
+                      color: Color(0xFF7B3FE4),
+                      size: 36,
+                    ),
+                  ),
+                ),
+              ),
+            ],
 
             if (certificate['description'] != null &&
                 certificate['description'].toString().isNotEmpty) ...[
@@ -593,8 +842,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                 certificate['certificate_url'].toString().isNotEmpty) ...[
               const SizedBox(height: 12),
               TextButton.icon(
-                onPressed: () =>
-                    openLink(certificate['certificate_url']),
+                onPressed: () => openLink(certificate['certificate_url']),
                 icon: const Icon(Icons.open_in_new),
                 label: const Text('View Certificate'),
               ),
@@ -603,8 +851,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
             if (certificate['verification_url'] != null &&
                 certificate['verification_url'].toString().isNotEmpty) ...[
               TextButton.icon(
-                onPressed: () =>
-                    openLink(certificate['verification_url']),
+                onPressed: () => openLink(certificate['verification_url']),
                 icon: const Icon(Icons.verified_outlined),
                 label: const Text('Verify Certificate'),
               ),
@@ -619,21 +866,21 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFFAF9FF),
-      appBar: AppBar(
-        title: const Text(
-          'Certificates',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF7B3FE4),
-        elevation: 0,
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: const Text(
+                'Certificates',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF7B3FE4),
+              elevation: 0,
+            )
+          : null,
 
       body: isLoading
           ? const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFF7B3FE4),
-              ),
+              child: CircularProgressIndicator(color: Color(0xFF7B3FE4)),
             )
           : RefreshIndicator(
               onRefresh: loadCertificates,
@@ -669,9 +916,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                       padding: const EdgeInsets.all(16),
                       itemCount: certificates.length,
                       itemBuilder: (context, index) {
-                        return buildCertificateCard(
-                          certificates[index],
-                        );
+                        return buildCertificateCard(certificates[index]);
                       },
                     ),
             ),

@@ -37,6 +37,8 @@ dependencies:
   supabase_flutter: ^2.18.3
   material_ui: ^1.11.1
   url_launcher: ^6.3.3
+  image_picker: ^1.2.4
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:

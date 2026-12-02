@@ -1,17 +1,16 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LearningProgressScreen extends StatefulWidget {
-  const LearningProgressScreen({super.key});
+  const LearningProgressScreen({super.key, this.showAppBar = true});
+
+  final bool showAppBar;
 
   @override
-  State<LearningProgressScreen> createState() =>
-      _LearningProgressScreenState();
+  State<LearningProgressScreen> createState() => _LearningProgressScreenState();
 }
 
-class _LearningProgressScreenState
-    extends State<LearningProgressScreen> {
+class _LearningProgressScreenState extends State<LearningProgressScreen> {
   final supabase = Supabase.instance.client;
 
   List<Map<String, dynamic>> learningActivities = [];
@@ -46,8 +45,7 @@ class _LearningProgressScreenState
       if (!mounted) return;
 
       setState(() {
-        learningActivities =
-            List<Map<String, dynamic>>.from(response);
+        learningActivities = List<Map<String, dynamic>>.from(response);
         isLoading = false;
       });
     } catch (e) {
@@ -78,9 +76,8 @@ class _LearningProgressScreenState
 
   // Show messages
   void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   // Format date
@@ -108,9 +105,7 @@ class _LearningProgressScreenState
   }
 
   // Add or edit learning activity
-  Future<void> showActivityForm({
-    Map<String, dynamic>? activity,
-  }) async {
+  Future<void> showActivityForm({Map<String, dynamic>? activity}) async {
     await loadSkills();
 
     if (!mounted) return;
@@ -213,9 +208,7 @@ class _LearningProgressScreenState
 
                     const Text(
                       'Progress',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
 
                     Slider(
@@ -283,8 +276,7 @@ class _LearningProgressScreenState
                             progress = 100;
                           } else if (selectedStatus == 'Not Started') {
                             progress = 0;
-                          } else if (progress == 0 ||
-                              progress == 100) {
+                          } else if (progress == 0 || progress == 100) {
                             progress = 1;
                           }
                         });
@@ -378,10 +370,8 @@ class _LearningProgressScreenState
                             final data = {
                               'user_id': user.id,
                               'skill_id': selectedSkillId,
-                              'learning_title':
-                                  titleController.text.trim(),
-                              'description':
-                                  descriptionController.text.trim(),
+                              'learning_title': titleController.text.trim(),
+                              'description': descriptionController.text.trim(),
                               'progress_percentage': progress,
                               'status': selectedStatus,
                               'start_date': startDate
@@ -439,9 +429,7 @@ class _LearningProgressScreenState
                             color: Colors.white,
                           ),
                         )
-                      : Text(
-                          activity == null ? 'Add' : 'Save',
-                        ),
+                      : Text(activity == null ? 'Add' : 'Save'),
                 ),
               ],
             );
@@ -455,8 +443,7 @@ class _LearningProgressScreenState
   }
 
   // Delete activity
-  Future<void> deleteActivity(
-      Map<String, dynamic> activity) async {
+  Future<void> deleteActivity(Map<String, dynamic> activity) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) {
@@ -514,8 +501,7 @@ class _LearningProgressScreenState
         ? skill['skill_name'] ?? 'Unknown Skill'
         : 'Unknown Skill';
 
-    final progress =
-        (activity['progress_percentage'] ?? 0) as int;
+    final progress = (activity['progress_percentage'] ?? 0) as int;
 
     final status = activity['status'] ?? 'Not Started';
 
@@ -523,9 +509,7 @@ class _LearningProgressScreenState
       color: Colors.white,
       elevation: 2,
       margin: const EdgeInsets.only(bottom: 15),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(15),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -535,8 +519,7 @@ class _LearningProgressScreenState
               children: [
                 Expanded(
                   child: Text(
-                    activity['learning_title'] ??
-                        'Untitled Activity',
+                    activity['learning_title'] ?? 'Untitled Activity',
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -577,10 +560,7 @@ class _LearningProgressScreenState
                 const SizedBox(width: 6),
                 Text(
                   skillName.toString(),
-                  style: const TextStyle(
-                    color: Colors.grey,
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(color: Colors.grey, fontSize: 13),
                 ),
               ],
             ),
@@ -601,10 +581,7 @@ class _LearningProgressScreenState
               children: [
                 const Text(
                   'Learning Progress',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                 ),
                 Text(
                   '$progress%',
@@ -622,9 +599,7 @@ class _LearningProgressScreenState
               value: progress.clamp(0, 100) / 100,
               minHeight: 9,
               backgroundColor: lightPurple,
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                primaryPurple,
-              ),
+              valueColor: const AlwaysStoppedAnimation<Color>(primaryPurple),
               borderRadius: BorderRadius.circular(10),
             ),
 
@@ -632,20 +607,14 @@ class _LearningProgressScreenState
 
             Text(
               'Start Date: ${formatDate(activity['start_date'])}',
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.grey,
-              ),
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
 
             const SizedBox(height: 5),
 
             Text(
               'Target Date: ${formatDate(activity['target_date'])}',
-              style: const TextStyle(
-                fontSize: 12,
-                color: Colors.grey,
-              ),
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
 
             const SizedBox(height: 12),
@@ -658,10 +627,7 @@ class _LearningProgressScreenState
                   onPressed: () {
                     showActivityForm(activity: activity);
                   },
-                  icon: const Icon(
-                    Icons.edit_outlined,
-                    color: primaryPurple,
-                  ),
+                  icon: const Icon(Icons.edit_outlined, color: primaryPurple),
                 ),
 
                 IconButton(
@@ -669,10 +635,7 @@ class _LearningProgressScreenState
                   onPressed: () {
                     deleteActivity(activity);
                   },
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.red,
-                  ),
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
                 ),
               ],
             ),
@@ -687,17 +650,17 @@ class _LearningProgressScreenState
     return Scaffold(
       backgroundColor: const Color(0xFFFAF9FF),
 
-      appBar: AppBar(
-        title: const Text(
-          'Learning Progress',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: primaryPurple,
-        elevation: 0,
-      ),
+      appBar: widget.showAppBar
+          ? AppBar(
+              title: const Text(
+                'Learning Progress',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              backgroundColor: Colors.white,
+              foregroundColor: primaryPurple,
+              elevation: 0,
+            )
+          : null,
 
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
@@ -710,11 +673,7 @@ class _LearningProgressScreenState
       ),
 
       body: isLoading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: primaryPurple,
-              ),
-            )
+          ? const Center(child: CircularProgressIndicator(color: primaryPurple))
           : RefreshIndicator(
               onRefresh: loadLearningActivities,
               child: learningActivities.isEmpty
@@ -739,24 +698,15 @@ class _LearningProgressScreenState
                         ),
                         SizedBox(height: 8),
                         Center(
-                          child: Text(
-                            'Start tracking your learning progress.',
-                          ),
+                          child: Text('Start tracking your learning progress.'),
                         ),
                       ],
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(
-                        16,
-                        16,
-                        16,
-                        100,
-                      ),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
                       itemCount: learningActivities.length,
                       itemBuilder: (context, index) {
-                        return buildActivityCard(
-                          learningActivities[index],
-                        );
+                        return buildActivityCard(learningActivities[index]);
                       },
                     ),
             ),

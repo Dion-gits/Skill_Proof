@@ -1,5 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../services/cloudinary_upload_service.dart';
+import '../widgets/load_error_view.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -20,12 +26,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   static const Color lightPurple = Color(0xFFF3EDFF);
 
   final _supabase = Supabase.instance.client;
+  final _imagePicker = ImagePicker();
+  final _cloudinary = CloudinaryUploadService();
   final _nameController = TextEditingController();
   bool _isLoading = true;
   bool _isSaving = false;
   String? _email;
   String? _userId;
   String? _createdAt;
+  bool _loadFailed = false;
+  bool _isUploadingAvatar = false;
+  Uint8List? _selectedAvatarBytes;
+  String? _selectedAvatarName;
+  String? _avatarUrl;
 
   @override
   void initState() {
@@ -40,14 +53,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadProfile() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadFailed = false;
+    });
     try {
       final user = _supabase.auth.currentUser;
       if (user == null) throw Exception('Please sign in again.');
 
       final profile = await _supabase
           .from('profiles')
-          .select('id, full_name')
+          .select('id, full_name, avatar_url')
           .eq('id', user.id)
           .maybeSingle();
 
@@ -59,12 +75,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _email = user.email;
         _userId = user.id;
         _createdAt = user.createdAt;
+        _avatarUrl = profile?['avatar_url']?.toString();
         _isLoading = false;
+        _loadFailed = false;
       });
     } catch (error) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      _showMessage('Unable to load your profile. Please try again.');
+      setState(() => _loadFailed = true);
     }
   }
 
@@ -86,6 +104,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await _supabase.from('profiles').upsert({
         'id': user.id,
         'full_name': name,
+        'avatar_url': _avatarUrl,
       }, onConflict: 'id');
       await _supabase.auth.updateUser(
         UserAttributes(data: {'full_name': name}),
@@ -98,6 +117,73 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _showMessage('Unable to save your profile. Please try again.');
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _pickProfilePhoto() async {
+    if (_isUploadingAvatar || _isSaving) return;
+    try {
+      final image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1200,
+        imageQuality: 85,
+      );
+      if (image == null || !mounted) return;
+
+      final extension = image.name.split('.').last.toLowerCase();
+      if (!const {'jpg', 'jpeg', 'png'}.contains(extension)) {
+        _showMessage('Choose a JPG, JPEG, or PNG profile photo.');
+        return;
+      }
+      if (await image.length() > 5 * 1024 * 1024) {
+        if (mounted) _showMessage('Choose a photo smaller than 5 MB.');
+        return;
+      }
+
+      final bytes = await image.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _selectedAvatarBytes = bytes;
+        _selectedAvatarName = image.name;
+      });
+    } catch (error) {
+      if (mounted) _showMessage('Could not select a photo: $error');
+    }
+  }
+
+  Future<void> _uploadProfilePhoto() async {
+    final bytes = _selectedAvatarBytes;
+    final filename = _selectedAvatarName;
+    final user = _supabase.auth.currentUser;
+    if (_isUploadingAvatar || _isSaving) return;
+    if (bytes == null || filename == null) {
+      _showMessage('Choose a photo first.');
+      return;
+    }
+    if (user == null) {
+      _showMessage('Please sign in again before uploading a photo.');
+      return;
+    }
+
+    setState(() => _isUploadingAvatar = true);
+    try {
+      final uploadedUrl = await _cloudinary.uploadImageBytes(bytes, filename);
+      await _supabase
+          .from('profiles')
+          .update({'avatar_url': uploadedUrl})
+          .eq('id', user.id);
+
+      if (!mounted) return;
+      setState(() {
+        _avatarUrl = uploadedUrl;
+        _selectedAvatarBytes = null;
+        _selectedAvatarName = null;
+      });
+      _showMessage('Profile photo updated.');
+    } catch (error) {
+      if (mounted) _showMessage('Could not update profile photo: $error');
+    } finally {
+      if (mounted) setState(() => _isUploadingAvatar = false);
     }
   }
 
@@ -160,6 +246,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           : null,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: primaryPurple))
+          : _loadFailed
+          ? LoadErrorView(
+              message: 'Could not load your profile. Check your connection and try again.',
+              onRetry: _loadProfile,
+            )
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
@@ -172,15 +263,69 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: Column(
                     children: [
-                      const CircleAvatar(
-                        radius: 38,
+                      CircleAvatar(
+                        radius: 48,
                         backgroundColor: lightPurple,
-                        child: Icon(
-                          Icons.person_outline,
-                          color: primaryPurple,
-                          size: 42,
+                        backgroundImage: _selectedAvatarBytes != null
+                            ? MemoryImage(_selectedAvatarBytes!)
+                            : _avatarUrl != null && _avatarUrl!.isNotEmpty
+                            ? NetworkImage(_avatarUrl!)
+                            : null,
+                        onBackgroundImageError: _avatarUrl == null
+                            ? null
+                            : (error, stackTrace) {},
+                        child:
+                            _selectedAvatarBytes == null &&
+                                (_avatarUrl == null || _avatarUrl!.isEmpty)
+                            ? const Icon(
+                                Icons.person_outline,
+                                color: primaryPurple,
+                                size: 48,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        onPressed: _isUploadingAvatar || _isSaving
+                            ? null
+                            : _pickProfilePhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: Text(
+                          _selectedAvatarBytes == null
+                              ? 'Choose profile photo'
+                              : 'Choose a different photo',
                         ),
                       ),
+                      if (_selectedAvatarBytes != null) ...[
+                        Text(
+                          _selectedAvatarName ?? 'Photo selected',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.grey.shade700,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        FilledButton.icon(
+                          onPressed: _isUploadingAvatar || _isSaving
+                              ? null
+                              : _uploadProfilePhoto,
+                          icon: _isUploadingAvatar
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.cloud_upload_outlined),
+                          label: Text(
+                            _isUploadingAvatar ? 'Uploading…' : 'Upload photo',
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Text(
                         _nameController.text.isEmpty
@@ -240,7 +385,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       const SizedBox(height: 14),
                       FilledButton.icon(
-                        onPressed: _isSaving ? null : _saveProfile,
+                        onPressed: _isSaving || _isUploadingAvatar
+                            ? null
+                            : _saveProfile,
                         style: FilledButton.styleFrom(
                           backgroundColor: primaryPurple,
                           foregroundColor: Colors.white,

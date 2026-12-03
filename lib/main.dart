@@ -6,22 +6,50 @@ import 'screens/dashboard_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  await Supabase.initialize(
-    url: 'https://hhcubbydsjhtnuhymnsi.supabase.co',
-    publishableKey: 'sb_publishable_dEiltBGLm2SRMP_7Ec02xw_wgbra1AS',
-  );
-
-  runApp(const MyApp());
+  runApp(const SkillProofBootstrap());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class SkillProofBootstrap extends StatefulWidget {
+  const SkillProofBootstrap({super.key});
+
+  @override
+  State<SkillProofBootstrap> createState() => _SkillProofBootstrapState();
+}
+
+class _SkillProofBootstrapState extends State<SkillProofBootstrap> {
+  bool _isInitializing = true;
+  bool _hasError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeSupabase();
+  }
+
+  Future<void> _initializeSupabase() async {
+    setState(() {
+      _isInitializing = true;
+      _hasError = false;
+    });
+
+    try {
+      await Supabase.initialize(
+        url: 'https://hhcubbydsjhtnuhymnsi.supabase.co',
+        publishableKey: 'sb_publishable_dEiltBGLm2SRMP_7Ec02xw_wgbra1AS',
+      );
+      if (!mounted) return;
+      setState(() => _isInitializing = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _hasError = true;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final session = Supabase.instance.client.auth.currentSession;
-
     return MaterialApp(
       title: 'SkillProof',
       debugShowCheckedModeBanner: false,
@@ -60,7 +88,36 @@ class MyApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: session != null ? const DashboardScreen() : const LoginScreen(),
+      home: _isInitializing
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : _hasError
+          ? Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cloud_off_outlined, size: 48),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'SkillProof could not connect to its services. Check your internet connection and try again.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: _initializeSupabase,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : Supabase.instance.client.auth.currentSession != null
+          ? const DashboardScreen()
+          : const LoginScreen(),
     );
   }
 }

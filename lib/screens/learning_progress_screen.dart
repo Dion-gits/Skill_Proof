@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../widgets/load_error_view.dart';
+
 class LearningProgressScreen extends StatefulWidget {
   const LearningProgressScreen({super.key, this.showAppBar = true});
 
@@ -17,6 +19,7 @@ class _LearningProgressScreenState extends State<LearningProgressScreen> {
   List<Map<String, dynamic>> skills = [];
 
   bool isLoading = true;
+  String? loadError;
 
   static const Color primaryPurple = Color(0xFF7B3FE4);
   static const Color lightPurple = Color(0xFFF3EDFF);
@@ -47,31 +50,44 @@ class _LearningProgressScreenState extends State<LearningProgressScreen> {
       setState(() {
         learningActivities = List<Map<String, dynamic>>.from(response);
         isLoading = false;
+        loadError = null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
         isLoading = false;
+        loadError = 'Could not load learning activities. Check your connection and try again.';
       });
-
-      showMessage('Error loading learning activities: $e');
     }
   }
 
   // Load user's skills for the dropdown
-  Future<void> loadSkills() async {
+  Future<bool> loadSkills() async {
     final user = supabase.auth.currentUser;
 
-    if (user == null) return;
+    if (user == null) {
+      if (mounted) showMessage('Please sign in again to choose a skill.');
+      return false;
+    }
 
-    final response = await supabase
-        .from('skills')
-        .select('id, skill_name')
-        .eq('user_id', user.id)
-        .order('skill_name');
-
-    skills = List<Map<String, dynamic>>.from(response);
+    try {
+      final response = await supabase
+          .from('skills')
+          .select('id, skill_name')
+          .eq('user_id', user.id)
+          .order('skill_name');
+      if (!mounted) return false;
+      skills = List<Map<String, dynamic>>.from(response);
+      return true;
+    } catch (_) {
+      if (mounted) {
+        showMessage(
+          'Could not load your skills. Check your connection and retry.',
+        );
+      }
+      return false;
+    }
   }
 
   // Show messages
@@ -106,7 +122,7 @@ class _LearningProgressScreenState extends State<LearningProgressScreen> {
 
   // Add or edit learning activity
   Future<void> showActivityForm({Map<String, dynamic>? activity}) async {
-    await loadSkills();
+    if (!await loadSkills()) return;
 
     if (!mounted) return;
 
@@ -399,7 +415,7 @@ class _LearningProgressScreenState extends State<LearningProgressScreen> {
                                   .eq('user_id', user.id);
                             }
 
-                            if (!mounted) return;
+                            if (!dialogContext.mounted) return;
 
                             Navigator.pop(dialogContext);
 
@@ -413,6 +429,7 @@ class _LearningProgressScreenState extends State<LearningProgressScreen> {
                                   : 'Learning activity updated!',
                             );
                           } catch (e) {
+                            if (!dialogContext.mounted) return;
                             setDialogState(() {
                               isSaving = false;
                             });
@@ -674,6 +691,8 @@ class _LearningProgressScreenState extends State<LearningProgressScreen> {
 
       body: isLoading
           ? const Center(child: CircularProgressIndicator(color: primaryPurple))
+          : loadError != null
+          ? LoadErrorView(message: loadError!, onRetry: loadLearningActivities)
           : RefreshIndicator(
               onRefresh: loadLearningActivities,
               child: learningActivities.isEmpty

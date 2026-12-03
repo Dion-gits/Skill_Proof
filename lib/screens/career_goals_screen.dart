@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../widgets/load_error_view.dart';
+
 class CareerGoalsScreen extends StatefulWidget {
   const CareerGoalsScreen({super.key, this.showAppBar = true});
 
@@ -15,6 +17,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
 
   List<Map<String, dynamic>> careerGoals = [];
   bool isLoading = true;
+  String? loadError;
 
   static const Color primaryPurple = Color(0xFF7B3FE4);
   static const Color lightPurple = Color(0xFFF3EDFF);
@@ -52,15 +55,16 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
       setState(() {
         careerGoals = List<Map<String, dynamic>>.from(response);
         isLoading = false;
+        loadError = null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
         isLoading = false;
+        loadError =
+            'Could not load career goals. Check your connection and try again.';
       });
-
-      showMessage('Error loading career goals: $e');
     }
   }
 
@@ -270,7 +274,7 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
     roleController.dispose();
     descriptionController.dispose();
 
-    if (result == null) return;
+    if (result == null || !mounted) return;
 
     await saveCareerGoal(result, goal: goal);
   }
@@ -496,6 +500,8 @@ class _CareerGoalsScreenState extends State<CareerGoalsScreen> {
 
       body: isLoading
           ? const Center(child: CircularProgressIndicator(color: primaryPurple))
+          : loadError != null
+          ? LoadErrorView(message: loadError!, onRetry: loadCareerGoals)
           : RefreshIndicator(
               onRefresh: loadCareerGoals,
               child: careerGoals.isEmpty

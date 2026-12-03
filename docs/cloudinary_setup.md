@@ -1,14 +1,15 @@
 # Cloudinary project covers
 
-Project cover and certificate images are uploaded directly from the app to
-Cloudinary. The app stores Cloudinary's `secure_url` in
-`public.projects.image_url` or `public.certificates.image_url`.
+Project covers, certificate images, and profile photos are uploaded directly
+from the app to Cloudinary. The app stores Cloudinary's `secure_url` in
+`public.projects.image_url`, `public.certificates.image_url`, or
+`public.profiles.avatar_url`.
 
 ## Account settings
 
 The app is preconfigured with the account values shown in your screenshots:
 
-- Cloud name: `rjvqpf1`
+- Cloud name: `rjvqxpf1`
 - Unsigned upload preset: `Certificate`
 - Accepted image types: JPG, JPEG, and PNG
 
@@ -19,7 +20,8 @@ the image extension before sending it.
 
 1. In Supabase SQL Editor, run
    `supabase/migrations/20261202_add_project_image_url.sql` and
-   `supabase/migrations/20261202_add_certificate_image_url.sql`.
+   `supabase/migrations/20261202_add_certificate_image_url.sql`, plus
+   `supabase/migrations/20261203_add_profile_avatar_url.sql` for profile photos.
 2. In Cloudinary, consider setting a maximum file size on the existing
    `Certificate` unsigned preset. The preset already restricts accepted formats
    to JPG, JPEG, and PNG.

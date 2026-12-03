@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/cloudinary_upload_service.dart';
+import '../widgets/load_error_view.dart';
 
 class ProjectsScreen extends StatefulWidget {
   const ProjectsScreen({super.key, this.showAppBar = true});
@@ -26,6 +27,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
   List<Map<String, dynamic>> projects = [];
   bool isLoading = true;
+  String? loadError;
 
   @override
   void dispose() {
@@ -46,7 +48,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
       if (user == null) {
         if (mounted) {
-          setState(() => isLoading = false);
+          setState(() {
+            isLoading = false;
+            loadError = 'Please sign in again to load your projects.';
+          });
         }
         return;
       }
@@ -62,14 +67,16 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       setState(() {
         projects = List<Map<String, dynamic>>.from(response);
         isLoading = false;
+        loadError = null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
-      setState(() => isLoading = false);
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error loading projects: $e')));
+      setState(() {
+        isLoading = false;
+        loadError =
+            'Could not load projects. Check your connection and try again.';
+      });
     }
   }
 
@@ -123,7 +130,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
     String status = project?['status'] ?? 'In Progress';
     String? imageUrl = project?['image_url']?.toString();
+    bool isSelectingImage = false;
     bool isUploadingImage = false;
+    bool isSaving = false;
+    String? formError;
 
     await showModalBottomSheet(
       context: context,
@@ -197,22 +207,22 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: isUploadingImage
+                            onPressed:
+                                isSelectingImage || isUploadingImage || isSaving
                                 ? null
                                 : () async {
                                     if (!CloudinaryUploadService.isConfigured) {
-                                      ScaffoldMessenger.of(sheetContext)
-                                          .showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Add the Cloudinary build settings to enable image uploads.',
-                                              ),
-                                            ),
-                                          );
+                                      setModalState(() {
+                                        formError = 'Cloudinary upload is not configured.';
+                                      });
                                       return;
                                     }
 
                                     try {
+                                      setModalState(() {
+                                        isSelectingImage = true;
+                                        formError = null;
+                                      });
                                       final image = await _imagePicker
                                           .pickImage(
                                             source: ImageSource.gallery,
@@ -222,32 +232,36 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                       if (image == null) return;
                                       if (!sheetContext.mounted) return;
 
-                                      setModalState(
-                                        () => isUploadingImage = true,
-                                      );
+                                      setModalState(() {
+                                        isSelectingImage = false;
+                                        isUploadingImage = true;
+                                      });
                                       final uploadedUrl = await _cloudinary
                                           .uploadImage(image);
                                       if (!sheetContext.mounted) return;
                                       setModalState(() {
                                         imageUrl = uploadedUrl;
                                         isUploadingImage = false;
+                                        formError = null;
                                       });
                                     } catch (error) {
                                       if (!sheetContext.mounted) return;
-                                      setModalState(
-                                        () => isUploadingImage = false,
-                                      );
-                                      ScaffoldMessenger.of(sheetContext)
-                                          .showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'Image upload failed: $error',
-                                              ),
-                                            ),
-                                          );
+                                      setModalState(() {
+                                        isSelectingImage = false;
+                                        isUploadingImage = false;
+                                        formError =
+                                            'Image upload failed: $error';
+                                      });
+                                    } finally {
+                                      if (sheetContext.mounted) {
+                                        setModalState(() {
+                                          isSelectingImage = false;
+                                          isUploadingImage = false;
+                                        });
+                                      }
                                     }
                                   },
-                            icon: isUploadingImage
+                            icon: isSelectingImage || isUploadingImage
                                 ? const SizedBox(
                                     width: 18,
                                     height: 18,
@@ -257,8 +271,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                   )
                                 : const Icon(Icons.photo_library_outlined),
                             label: Text(
-                              isUploadingImage
-                                  ? 'Uploading…'
+                              isSelectingImage || isUploadingImage
+                                  ? isSelectingImage
+                                        ? 'Selecting…'
+                                        : 'Uploading…'
                                   : imageUrl == null || imageUrl!.isEmpty
                                   ? 'Choose image'
                                   : 'Change image',
@@ -269,7 +285,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                           const SizedBox(width: 8),
                           IconButton.outlined(
                             tooltip: 'Remove cover image',
-                            onPressed: isUploadingImage
+                            onPressed:
+                                isSelectingImage || isUploadingImage || isSaving
                                 ? null
                                 : () => setModalState(() => imageUrl = null),
                             icon: const Icon(Icons.delete_outline),
@@ -277,6 +294,15 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                         ],
                       ],
                     ),
+                    if (formError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        formError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
 
                     // PROJECT TITLE
@@ -378,91 +404,112 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
-                        onPressed: () async {
-                          if (titleController.text.trim().isEmpty) {
-                            ScaffoldMessenger.of(sheetContext).showSnackBar(
-                              const SnackBar(
-                                content: Text('Please enter a project title.'),
-                              ),
-                            );
-                            return;
-                          }
+                        onPressed:
+                            isSaving || isSelectingImage || isUploadingImage
+                            ? null
+                            : () async {
+                                if (titleController.text.trim().isEmpty) {
+                                  setModalState(
+                                    () => formError =
+                                        'Please enter a project title.',
+                                  );
+                                  return;
+                                }
 
-                          final user = supabase.auth.currentUser;
+                                final user = supabase.auth.currentUser;
 
-                          if (user == null) return;
+                                if (user == null) {
+                                  setModalState(
+                                    () => formError =
+                                        'Please sign in again before saving.',
+                                  );
+                                  return;
+                                }
 
-                          final technologies = technologiesController.text
-                              .split(',')
-                              .map((tech) => tech.trim())
-                              .where((tech) => tech.isNotEmpty)
-                              .toList();
+                                final technologies = technologiesController.text
+                                    .split(',')
+                                    .map((tech) => tech.trim())
+                                    .where((tech) => tech.isNotEmpty)
+                                    .toList();
 
-                          final projectData = {
-                            'title': titleController.text.trim(),
-                            'description':
-                                descriptionController.text.trim().isEmpty
-                                ? null
-                                : descriptionController.text.trim(),
-                            'technologies': technologies,
-                            'project_url':
-                                projectUrlController.text.trim().isEmpty
-                                ? null
-                                : projectUrlController.text.trim(),
-                            'github_url':
-                                githubUrlController.text.trim().isEmpty
-                                ? null
-                                : githubUrlController.text.trim(),
-                            'image_url': imageUrl,
-                            'status': status,
-                          };
+                                final projectData = {
+                                  'title': titleController.text.trim(),
+                                  'description':
+                                      descriptionController.text.trim().isEmpty
+                                      ? null
+                                      : descriptionController.text.trim(),
+                                  'technologies': technologies,
+                                  'project_url':
+                                      projectUrlController.text.trim().isEmpty
+                                      ? null
+                                      : projectUrlController.text.trim(),
+                                  'github_url':
+                                      githubUrlController.text.trim().isEmpty
+                                      ? null
+                                      : githubUrlController.text.trim(),
+                                  'image_url': imageUrl,
+                                  'status': status,
+                                };
 
-                          try {
-                            if (isEditing) {
-                              // UPDATE PROJECT
-                              await supabase
-                                  .from('projects')
-                                  .update(projectData)
-                                  .eq('id', project['id'])
-                                  .eq('user_id', user.id);
-                            } else {
-                              // CREATE PROJECT
-                              await supabase.from('projects').insert({
-                                ...projectData,
-                                'user_id': user.id,
-                              });
-                            }
+                                try {
+                                  setModalState(() {
+                                    isSaving = true;
+                                    formError = null;
+                                  });
+                                  if (isEditing) {
+                                    // UPDATE PROJECT
+                                    await supabase
+                                        .from('projects')
+                                        .update(projectData)
+                                        .eq('id', project['id'])
+                                        .eq('user_id', user.id);
+                                  } else {
+                                    // CREATE PROJECT
+                                    await supabase.from('projects').insert({
+                                      ...projectData,
+                                      'user_id': user.id,
+                                    });
+                                  }
 
-                            if (!mounted) return;
+                                  if (!sheetContext.mounted) return;
 
-                            Navigator.pop(sheetContext);
+                                  Navigator.pop(sheetContext);
 
-                            await fetchProjects();
+                                  await fetchProjects();
 
-                            if (!mounted) return;
+                                  if (!mounted) return;
 
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  isEditing
-                                      ? 'Project updated successfully!'
-                                      : 'Project added successfully!',
+                                  ScaffoldMessenger.of(
+                                    this.context,
+                                  ).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        isEditing
+                                            ? 'Project updated successfully!'
+                                            : 'Project added successfully!',
+                                      ),
+                                    ),
+                                  );
+                                } catch (e) {
+                                  if (!sheetContext.mounted) return;
+                                  setModalState(() {
+                                    isSaving = false;
+                                    formError = 'Could not save project: $e';
+                                  });
+                                }
+                              },
+                        child: isSaving
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
                                 ),
+                              )
+                            : Text(
+                                isEditing ? 'Update Project' : 'Save Project',
                               ),
-                            );
-                          } catch (e) {
-                            if (!mounted) return;
-
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                content: Text('Error saving project: $e'),
-                              ),
-                            );
-                          }
-                        },
-                        child: Text(
-                          isEditing ? 'Update Project' : 'Save Project',
-                        ),
                       ),
                     ),
                   ],
@@ -840,6 +887,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
       body: isLoading
           ? const Center(child: CircularProgressIndicator(color: primaryPurple))
+          : loadError != null
+          ? LoadErrorView(message: loadError!, onRetry: fetchProjects)
           : RefreshIndicator(
               onRefresh: fetchProjects,
               color: primaryPurple,

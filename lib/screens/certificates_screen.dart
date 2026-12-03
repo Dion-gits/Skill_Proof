@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/cloudinary_upload_service.dart';
+import '../widgets/load_error_view.dart';
 
 class CertificatesScreen extends StatefulWidget {
   const CertificatesScreen({super.key, this.showAppBar = true});
@@ -23,6 +24,7 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
 
   List<Map<String, dynamic>> certificates = [];
   bool isLoading = true;
+  String? loadError;
 
   @override
   void initState() {
@@ -34,7 +36,14 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
     try {
       final user = supabase.auth.currentUser;
 
-      if (user == null) return;
+      if (user == null) {
+        if (!mounted) return;
+        setState(() {
+          isLoading = false;
+          loadError = 'Please sign in again to load your certificates.';
+        });
+        return;
+      }
 
       final response = await supabase
           .from('certificates')
@@ -47,15 +56,16 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
       setState(() {
         certificates = List<Map<String, dynamic>>.from(response);
         isLoading = false;
+        loadError = null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
         isLoading = false;
+        loadError =
+            'Could not load certificates. Check your connection and try again.';
       });
-
-      showMessage('Error loading certificates: $e');
     }
   }
 
@@ -126,6 +136,8 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
     bool isSaving = false;
     bool isSelectingImage = false;
     bool isUploadingImage = false;
+    String? formFeedback;
+    bool formFeedbackIsError = false;
     Uint8List? selectedImageBytes;
     String? selectedImageName;
     String? imagePickerError;
@@ -240,15 +252,15 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
         updateSheet(() {
           imageUrl = uploadedUrl;
           hasPendingImageUpload = false;
+          formFeedback = 'Image uploaded. Save the certificate to attach it.';
+          formFeedbackIsError = false;
         });
-        ScaffoldMessenger.of(sheetContext).showSnackBar(
-          const SnackBar(content: Text('Certificate image uploaded.')),
-        );
       } catch (error) {
         if (!sheetContext.mounted) return;
-        ScaffoldMessenger.of(
-          sheetContext,
-        ).showSnackBar(SnackBar(content: Text('Image upload failed: $error')));
+        updateSheet(() {
+          formFeedback = 'Image upload failed: $error';
+          formFeedbackIsError = true;
+        });
       } finally {
         if (sheetContext.mounted) {
           updateSheet(() => isUploadingImage = false);
@@ -434,6 +446,19 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                             const SizedBox(height: 8),
                             const LinearProgressIndicator(),
                           ],
+                          if (formFeedback != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              formFeedback!,
+                              style: TextStyle(
+                                color: formFeedbackIsError
+                                    ? Theme.of(context).colorScheme.error
+                                    : const Color(0xFF34734A),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                           if (selectedImageBytes != null || imageUrl != null)
                             Align(
                               alignment: Alignment.centerRight,
@@ -500,14 +525,10 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                   ? null
                                   : () async {
                                       if (hasPendingImageUpload) {
-                                        ScaffoldMessenger.of(sheetContext)
-                                            .showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'Upload the selected image before saving the certificate.',
-                                                ),
-                                              ),
-                                            );
+                                        updateSheet(() {
+                                          formFeedback = 'Upload the selected image before saving the certificate.';
+                                          formFeedbackIsError = true;
+                                        });
                                         return;
                                       }
 
@@ -515,18 +536,26 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                           issuerController.text
                                               .trim()
                                               .isEmpty) {
-                                        showMessage(
-                                          'Please enter the title and issuer.',
-                                        );
+                                        updateSheet(() {
+                                          formFeedback = 'Enter both the certificate title and issuing organization.';
+                                          formFeedbackIsError = true;
+                                        });
                                         return;
                                       }
 
                                       final user = supabase.auth.currentUser;
 
-                                      if (user == null) return;
+                                      if (user == null) {
+                                        updateSheet(() {
+                                          formFeedback = 'Your session has expired. Sign in again and retry.';
+                                          formFeedbackIsError = true;
+                                        });
+                                        return;
+                                      }
 
                                       updateSheet(() {
                                         isSaving = true;
+                                        formFeedback = null;
                                       });
 
                                       final data = {
@@ -578,10 +607,13 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                               });
                                         }
 
-                                        if (!mounted) return;
+                                        if (!sheetContext.mounted || !mounted) {
+                                          return;
+                                        }
 
                                         Navigator.pop(sheetContext);
                                         await loadCertificates();
+                                        if (!mounted) return;
 
                                         showMessage(
                                           isEditing
@@ -589,13 +621,15 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
                                               : 'Certificate added successfully!',
                                         );
                                       } catch (e) {
+                                        if (!sheetContext.mounted || !mounted) {
+                                          return;
+                                        }
                                         updateSheet(() {
                                           isSaving = false;
+                                          formFeedback =
+                                              'Could not save certificate: $e';
+                                          formFeedbackIsError = true;
                                         });
-
-                                        showMessage(
-                                          'Error saving certificate: $e',
-                                        );
                                       }
                                     },
                               style: ElevatedButton.styleFrom(
@@ -882,6 +916,8 @@ class _CertificatesScreenState extends State<CertificatesScreen> {
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xFF7B3FE4)),
             )
+          : loadError != null
+          ? LoadErrorView(message: loadError!, onRetry: loadCertificates)
           : RefreshIndicator(
               onRefresh: loadCertificates,
               child: certificates.isEmpty

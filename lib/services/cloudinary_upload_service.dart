@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart';
 class CloudinaryUploadService {
   static const String _cloudName = String.fromEnvironment(
     'CLOUDINARY_CLOUD_NAME',
-    defaultValue: 'rjvqpf1',
+    defaultValue: 'rjvqxpf1',
   );
   static const String _uploadPreset = String.fromEnvironment(
     'CLOUDINARY_UPLOAD_PRESET',
@@ -36,6 +36,15 @@ class CloudinaryUploadService {
       );
     }
 
+    if (bytes.isEmpty) {
+      throw const FormatException(
+        'The selected image is empty. Choose another image.',
+      );
+    }
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw const FormatException('Choose an image smaller than 5 MB.');
+    }
+
     final uri = Uri.https(
       'api.cloudinary.com',
       '/v1_1/$_cloudName/image/upload',
@@ -49,8 +58,15 @@ class CloudinaryUploadService {
     final streamedResponse = await request.send().timeout(
       const Duration(seconds: 60),
     );
-    final responseBody = await streamedResponse.stream.bytesToString();
-    final decoded = jsonDecode(responseBody);
+    final responseBody = await streamedResponse.stream.bytesToString().timeout(
+      const Duration(seconds: 60),
+    );
+    Object? decoded;
+    try {
+      decoded = jsonDecode(responseBody);
+    } on FormatException {
+      decoded = null;
+    }
 
     if (streamedResponse.statusCode < 200 ||
         streamedResponse.statusCode >= 300) {
@@ -60,13 +76,21 @@ class CloudinaryUploadService {
       final error = errorData is Map<String, dynamic>
           ? errorData['message']?.toString()
           : null;
-      throw Exception(error ?? 'Cloudinary could not upload this image.');
+      throw Exception(
+        error ??
+            'Cloudinary could not upload this image (HTTP ${streamedResponse.statusCode}). Check the cloud name and unsigned preset.',
+      );
     }
 
     if (decoded is! Map<String, dynamic> || decoded['secure_url'] is! String) {
       throw const FormatException('Cloudinary returned an invalid image URL.');
     }
 
-    return decoded['secure_url'] as String;
+    final secureUrl = Uri.tryParse(decoded['secure_url'] as String);
+    if (secureUrl == null || secureUrl.scheme != 'https') {
+      throw const FormatException('Cloudinary returned an invalid image URL.');
+    }
+
+    return secureUrl.toString();
   }
 }

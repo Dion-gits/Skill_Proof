@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../widgets/load_error_view.dart';
+
 class SkillsScreen extends StatefulWidget {
   const SkillsScreen({super.key, this.showAppBar = true});
 
@@ -14,10 +16,10 @@ class _SkillsScreenState extends State<SkillsScreen> {
   final supabase = Supabase.instance.client;
 
   static const Color primaryPurple = Color(0xFF7B3FE4);
-  static const Color lightPurple = Color(0xFFF3EDFF);
 
   List<Map<String, dynamic>> skills = [];
   bool isLoading = true;
+  String? loadError;
 
   @override
   void initState() {
@@ -30,7 +32,14 @@ class _SkillsScreenState extends State<SkillsScreen> {
     try {
       final user = supabase.auth.currentUser;
 
-      if (user == null) return;
+      if (user == null) {
+        if (!mounted) return;
+        setState(() {
+          isLoading = false;
+          loadError = 'Please sign in again to load your skills.';
+        });
+        return;
+      }
 
       final response = await supabase
           .from('skills')
@@ -43,16 +52,16 @@ class _SkillsScreenState extends State<SkillsScreen> {
       setState(() {
         skills = List<Map<String, dynamic>>.from(response);
         isLoading = false;
+        loadError = null;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       setState(() {
         isLoading = false;
+        loadError =
+            'Could not load skills. Check your connection and try again.';
       });
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error loading skills: $e')));
     }
   }
 
@@ -74,6 +83,8 @@ class _SkillsScreenState extends State<SkillsScreen> {
 
     String proficiency = skill?['proficiency'] ?? 'Beginner';
     String status = skill?['status'] ?? 'Learning';
+    bool isSaving = false;
+    String? formError;
 
     await showModalBottomSheet(
       context: context,
@@ -179,6 +190,15 @@ class _SkillsScreenState extends State<SkillsScreen> {
                       },
                     ),
                     const SizedBox(height: 24),
+                    if (formError != null) ...[
+                      Text(
+                        formError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
 
                     SizedBox(
                       width: double.infinity,
@@ -188,73 +208,95 @@ class _SkillsScreenState extends State<SkillsScreen> {
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
-                        onPressed: () async {
-                          if (nameController.text.trim().isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Please enter a skill name.'),
-                              ),
-                            );
-                            return;
-                          }
+                        onPressed: isSaving
+                            ? null
+                            : () async {
+                                if (nameController.text.trim().isEmpty) {
+                                  setModalState(
+                                    () => formError =
+                                        'Please enter a skill name.',
+                                  );
+                                  return;
+                                }
 
-                          final user = supabase.auth.currentUser;
+                                final user = supabase.auth.currentUser;
 
-                          if (user == null) return;
+                                if (user == null) {
+                                  setModalState(
+                                    () => formError =
+                                        'Please sign in again before saving.',
+                                  );
+                                  return;
+                                }
 
-                          final skillData = {
-                            'skill_name': nameController.text.trim(),
-                            'category': categoryController.text.trim().isEmpty
-                                ? null
-                                : categoryController.text.trim(),
-                            'description':
-                                descriptionController.text.trim().isEmpty
-                                ? null
-                                : descriptionController.text.trim(),
-                            'proficiency': proficiency,
-                            'status': status,
-                          };
+                                final skillData = {
+                                  'skill_name': nameController.text.trim(),
+                                  'category':
+                                      categoryController.text.trim().isEmpty
+                                      ? null
+                                      : categoryController.text.trim(),
+                                  'description':
+                                      descriptionController.text.trim().isEmpty
+                                      ? null
+                                      : descriptionController.text.trim(),
+                                  'proficiency': proficiency,
+                                  'status': status,
+                                };
 
-                          try {
-                            if (isEditing) {
-                              await supabase
-                                  .from('skills')
-                                  .update(skillData)
-                                  .eq('id', skill['id'])
-                                  .eq('user_id', user.id);
-                            } else {
-                              await supabase.from('skills').insert({
-                                ...skillData,
-                                'user_id': user.id,
-                              });
-                            }
+                                try {
+                                  setModalState(() {
+                                    isSaving = true;
+                                    formError = null;
+                                  });
+                                  if (isEditing) {
+                                    await supabase
+                                        .from('skills')
+                                        .update(skillData)
+                                        .eq('id', skill['id'])
+                                        .eq('user_id', user.id);
+                                  } else {
+                                    await supabase.from('skills').insert({
+                                      ...skillData,
+                                      'user_id': user.id,
+                                    });
+                                  }
 
-                            if (!mounted) return;
+                                  if (!context.mounted) return;
 
-                            Navigator.pop(context);
+                                  Navigator.pop(context);
 
-                            await fetchSkills();
+                                  await fetchSkills();
 
-                            if (!mounted) return;
+                                  if (!mounted) return;
 
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  isEditing
-                                      ? 'Skill updated successfully!'
-                                      : 'Skill added successfully!',
+                                  ScaffoldMessenger.of(this.context)
+                                      .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            isEditing
+                                                ? 'Skill updated successfully!'
+                                                : 'Skill added successfully!',
+                                          ),
+                                        ),
+                                      );
+                                } catch (e) {
+                                  if (!context.mounted) return;
+                                  setModalState(() {
+                                    isSaving = false;
+                                    formError = 'Could not save skill: $e';
+                                  });
+                                }
+                              },
+                        child: isSaving
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
                                 ),
-                              ),
-                            );
-                          } catch (e) {
-                            if (!mounted) return;
-
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(content: Text('Error saving skill: $e')),
-                            );
-                          }
-                        },
-                        child: Text(isEditing ? 'Update Skill' : 'Save Skill'),
+                              )
+                            : Text(isEditing ? 'Update Skill' : 'Save Skill'),
                       ),
                     ),
                   ],
@@ -432,6 +474,8 @@ class _SkillsScreenState extends State<SkillsScreen> {
           : null,
       body: isLoading
           ? const Center(child: CircularProgressIndicator(color: primaryPurple))
+          : loadError != null
+          ? LoadErrorView(message: loadError!, onRetry: fetchSkills)
           : RefreshIndicator(
               onRefresh: fetchSkills,
               color: primaryPurple,
